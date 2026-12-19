@@ -94,9 +94,11 @@ export default function ProyectarPage() {
     ? `${session.id}-${session.current_category}-${session.status}`
     : '';
 
+  const sessionStatus = session?.status;
+
   // Cuenta regresiva dramática 3... 2... 1... al entrar a RESULTS
   useEffect(() => {
-    if (!session || session.status !== 'RESULTS') {
+    if (sessionStatus !== 'RESULTS') {
       setCountdown(null);
       return;
     }
@@ -123,7 +125,7 @@ export default function ProyectarPage() {
       clearTimeout(t2);
       clearTimeout(t3);
     };
-  }, [session?.status, currentKey, revealedKey, session]);
+  }, [sessionStatus, currentKey, revealedKey]);
 
   if (!state) {
     return (

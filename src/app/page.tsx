@@ -41,18 +41,29 @@ export default async function HomePage() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 space-y-8">
       {/* Hero Broadcast */}
-      <section className="relative overflow-hidden rounded-3xl border border-slate-800 bg-slate-900/70 backdrop-blur-md p-6 sm:p-10">
-        <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-emerald-500/15 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 left-1/3 h-64 w-64 rounded-full bg-amber-500/10 blur-3xl" />
+      <section className="relative overflow-hidden rounded-3xl border border-teal-900/60 bg-slate-900/75 backdrop-blur-md p-6 sm:p-10">
+        <img
+          src="/equipo.jpg"
+          alt="Plantel Zócalo FC"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20"
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#070B12] via-[#070B12]/85 to-[#0D4A4E]/45" />
 
         <div className="relative flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-3 max-w-xl">
-            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest text-emerald-400">
-              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-              Temporada 2026 • En Vivo
+            <div className="flex items-center gap-3">
+              <img
+                src="/escudo.png"
+                alt="Escudo Zócalo FC"
+                className="h-14 w-14 object-contain drop-shadow-[0_0_12px_rgba(227,199,138,0.3)]"
+              />
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#E3C78A]/40 bg-[#E3C78A]/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest text-[#E3C78A]">
+                <span className="h-2 w-2 rounded-full bg-teal-400 animate-pulse" />
+                Temporada 2026 • En Vivo
+              </div>
             </div>
             <h1 className="font-display text-4xl sm:text-5xl font-extrabold uppercase tracking-tight text-white">
-              Zócalo FC <span className="text-emerald-400">Broadcast</span>
+              Zócalo FC <span className="text-[#E3C78A]">Broadcast</span>
             </h1>
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
               Estadísticas oficiales del plantel, historial de partidos fecha a fecha

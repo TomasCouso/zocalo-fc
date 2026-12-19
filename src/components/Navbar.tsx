@@ -26,14 +26,16 @@ export function Navbar() {
     <header className="sticky top-0 z-50 border-b border-slate-800/80 bg-[#090D16]/85 backdrop-blur-md">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
         <Link href="/" className="flex items-center gap-2.5 group">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 group-hover:bg-emerald-500/25 transition-colors">
-            <Trophy className="h-5 w-5" />
-          </div>
+          <img
+            src="/escudo.png"
+            alt="Escudo Zócalo FC"
+            className="h-10 w-10 object-contain drop-shadow-[0_0_8px_rgba(227,199,138,0.25)] group-hover:scale-105 transition-transform"
+          />
           <div className="leading-tight">
-            <span className="font-display text-xl font-bold tracking-wide text-white uppercase">
+            <span className="font-display text-xl font-bold tracking-wide text-[#E3C78A] uppercase">
               Zócalo FC
             </span>
-            <span className="block text-[10px] font-medium uppercase tracking-widest text-emerald-400">
+            <span className="block text-[10px] font-medium uppercase tracking-widest text-teal-400">
               Temporada 2026
             </span>
           </div>
