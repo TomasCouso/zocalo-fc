@@ -1,107 +1,148 @@
 import { NextResponse } from 'next/server';
-import { getSql } from '@/lib/db';
+import { ensureGalaSchema, getSql } from '@/lib/db';
+import { isGalaCategory, isVoterToken } from '@/lib/gala';
+import { BadRequestError, readJson, toInt } from '@/lib/security';
+
+const MAX_ID = 2147483647;
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
-    const sessionId = Number(body?.session_id);
-    const category =
-      typeof body?.category === 'string' ? body.category.trim() : '';
-    const voterToken =
-      typeof body?.voter_token === 'string' ? body.voter_token.trim() : '';
+    const body = await readJson(req);
+    const sessionId = toInt(body.session_id, { min: 1, max: MAX_ID });
+    const category = body.category;
+    const voterToken = body.voter_token;
 
-    if (!Number.isInteger(sessionId) || sessionId <= 0 || !category || !voterToken) {
+    if (
+      sessionId === null ||
+      !isGalaCategory(category) ||
+      !isVoterToken(voterToken)
+    ) {
       return NextResponse.json({ error: 'Datos inválidos' }, { status: 400 });
     }
 
     const sql = getSql();
+    await ensureGalaSchema();
 
-    // Verificar que la sesión esté en estado VOTING y en esa categoría
-    const sessions = await sql`
-      SELECT id, status, current_category
-      FROM voting_sessions
-      WHERE id = ${sessionId}
-    `;
+    const [sessions, participantRows] = await Promise.all([
+      sql`SELECT status, current_category FROM voting_sessions WHERE id = ${sessionId}`,
+      sql`
+        SELECT kicked FROM session_participants
+        WHERE session_id = ${sessionId} AND voter_token = ${voterToken}
+        LIMIT 1
+      `,
+    ]);
+
     if (sessions.length === 0) {
-      return NextResponse.json({ error: 'Sesión no encontrada' }, { status: 404 });
+      return NextResponse.json(
+        { error: 'Sesión no encontrada' },
+        { status: 404 },
+      );
     }
     const session = sessions[0];
     if (session.status !== 'VOTING' || session.current_category !== category) {
       return NextResponse.json(
         { error: 'La votación para esta categoría no está abierta' },
-        { status: 409 }
+        { status: 409 },
       );
     }
 
-    if (category === 'PENALES') {
-      const rankings: Array<{ player_id: number; points: number }> =
-        Array.isArray(body?.rankings) ? body.rankings : [];
+    // Sólo pueden votar los que entraron a la sala y no fueron expulsados
+    if (participantRows.length === 0) {
+      return NextResponse.json(
+        { error: 'Primero tenés que entrar a la sala' },
+        { status: 403 },
+      );
+    }
+    if (participantRows[0].kicked) {
+      return NextResponse.json(
+        { error: 'El admin te sacó de esta sala.' },
+        { status: 403 },
+      );
+    }
 
+    // Lista de [jugador, puntos] a guardar
+    let ballot: Array<{ playerId: number; points: number }>;
+
+    if (category === 'PENALES') {
+      const rankings = Array.isArray(body.rankings) ? body.rankings : [];
       if (rankings.length !== 5) {
         return NextResponse.json(
           { error: 'Debés elegir exactamente 5 jugadores para PENALES' },
-          { status: 400 }
+          { status: 400 },
         );
       }
-
-      const playerIds = rankings.map((r) => Number(r.player_id));
-      const points = rankings.map((r) => Number(r.points));
-
-      const uniquePlayers = new Set(playerIds);
-      const validPoints = [5, 4, 3, 2, 1];
-      const hasAllPoints = validPoints.every((pt) => points.includes(pt));
-
+      ballot = rankings.map((r) => {
+        const row = (r ?? {}) as Record<string, unknown>;
+        return {
+          playerId: toInt(row.player_id, { min: 1, max: MAX_ID }) ?? 0,
+          points: toInt(row.points, { min: 1, max: 5 }) ?? 0,
+        };
+      });
+      const uniquePlayers = new Set(ballot.map((b) => b.playerId));
+      const uniquePoints = new Set(ballot.map((b) => b.points));
       if (
+        ballot.some((b) => b.playerId === 0 || b.points === 0) ||
         uniquePlayers.size !== 5 ||
-        playerIds.some((id) => !Number.isInteger(id) || id <= 0) ||
-        !hasAllPoints
+        uniquePoints.size !== 5
       ) {
         return NextResponse.json(
           {
             error:
               'Los 5 jugadores deben ser distintos y tener los puntajes 5, 4, 3, 2 y 1',
           },
-          { status: 400 }
+          { status: 400 },
         );
       }
-
-      // Guardado atómico en transacción
-      await sql.transaction(
-        rankings.map((r) =>
-          sql`
-            INSERT INTO votes (session_id, category, voter_token, player_id, points)
-            VALUES (${sessionId}, ${category}, ${voterToken}, ${Number(r.player_id)}, ${Number(r.points)})
-          `
-        )
-      );
-
-      return NextResponse.json({ ok: true });
+    } else {
+      const playerId = toInt(body.player_id, { min: 1, max: MAX_ID });
+      if (playerId === null) {
+        return NextResponse.json(
+          { error: 'Jugador inválido' },
+          { status: 400 },
+        );
+      }
+      ballot = [{ playerId, points: 1 }];
     }
 
-    // Voto simple (MVP, BIDON, REVELACION)
-    const playerId = Number(body?.player_id);
-    if (!Number.isInteger(playerId) || playerId <= 0) {
+    // Sólo se puede votar a jugadores activos del plantel
+    const ids = ballot.map((b) => b.playerId);
+    const activeRows = await sql`
+      SELECT COUNT(*)::int AS count FROM players
+      WHERE id = ANY(${ids}::int[]) AND is_active = true
+    `;
+    if ((activeRows[0]?.count ?? 0) !== ids.length) {
       return NextResponse.json({ error: 'Jugador inválido' }, { status: 400 });
     }
 
-    await sql`
-      INSERT INTO votes (session_id, category, voter_token, player_id, points)
-      VALUES (${sessionId}, ${category}, ${voterToken}, ${playerId}, 1)
-    `;
+    // Guardado atómico; la restricción UNIQUE impide votar dos veces
+    await sql.transaction(
+      ballot.map(
+        (b) => sql`
+          INSERT INTO votes (session_id, category, voter_token, player_id, points)
+          VALUES (${sessionId}, ${category}, ${voterToken}, ${b.playerId}, ${b.points})
+        `,
+      ),
+    );
 
     return NextResponse.json({ ok: true });
   } catch (err: unknown) {
+    if (err instanceof BadRequestError) {
+      return NextResponse.json(
+        { error: 'Solicitud inválida' },
+        { status: 400 },
+      );
+    }
     const pgCode = (err as { code?: string })?.code;
     if (pgCode === '23505') {
       return NextResponse.json(
         { error: 'Ya emitiste tu voto en esta categoría' },
-        { status: 409 }
+        { status: 409 },
       );
     }
     console.error(err);
     return NextResponse.json(
       { error: 'Error registrando el voto' },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

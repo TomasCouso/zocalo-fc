@@ -4,8 +4,17 @@ import { getPlayersWithStats } from '@/lib/queries';
 
 function escapeCsv(val: string | number | boolean | null): string {
   if (val === null || val === undefined) return '';
-  const str = String(val);
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+  let str = String(val);
+  // Evita inyección de fórmulas al abrir el CSV en Excel / Google Sheets
+  if (typeof val === 'string' && /^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (
+    str.includes(',') ||
+    str.includes('"') ||
+    str.includes('\n') ||
+    str.includes('\r')
+  ) {
     return `"${str.replace(/"/g, '""')}"`;
   }
   return str;
@@ -46,7 +55,7 @@ export async function GET() {
       p.red_cards,
     ]
       .map(escapeCsv)
-      .join(',')
+      .join(','),
   );
 
   const csv = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
@@ -55,7 +64,8 @@ export async function GET() {
     status: 200,
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': 'attachment; filename="zocalo-fc-estadisticas.csv"',
+      'Content-Disposition':
+        'attachment; filename="zocalo-fc-estadisticas.csv"',
     },
   });
 }
