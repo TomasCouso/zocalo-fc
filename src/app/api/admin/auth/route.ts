@@ -1,14 +1,14 @@
 import { NextResponse } from 'next/server';
 import {
   clearAdminSessionCookie,
-  isAdminAuthenticated,
+  getAdminSessionExpiry,
   setAdminSessionCookie,
   verifyAdminPin,
 } from '@/lib/auth';
 
 export async function GET() {
-  const authenticated = await isAdminAuthenticated();
-  return NextResponse.json({ authenticated });
+  const expiresAt = await getAdminSessionExpiry();
+  return NextResponse.json({ authenticated: expiresAt !== null, expiresAt });
 }
 
 export async function POST(req: Request) {
@@ -20,8 +20,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'PIN incorrecto' }, { status: 401 });
     }
 
-    await setAdminSessionCookie();
-    return NextResponse.json({ ok: true });
+    const expiresAt = await setAdminSessionCookie();
+    return NextResponse.json({ ok: true, expiresAt });
   } catch {
     return NextResponse.json({ error: 'Solicitud inválida' }, { status: 400 });
   }

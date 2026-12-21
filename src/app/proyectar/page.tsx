@@ -4,57 +4,50 @@ import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { QRCodeSVG } from 'qrcode.react';
 import confetti from 'canvas-confetti';
-import { Trophy, Users, Sparkles, Flame, Target } from 'lucide-react';
+import { Trophy, Users, Sparkles, Flame, Target, Crown } from 'lucide-react';
+import {
+  CATEGORY_INFO,
+  GALA_CATEGORIES,
+  type GalaCategory,
+  type GalaResultRow,
+  type GalaStatus,
+} from '@/lib/gala';
 
 interface GalaState {
   session: {
     id: number;
     code: string;
     title: string;
-    status: 'LOBBY' | 'VOTING' | 'RESULTS' | 'FINISHED';
-    current_category: 'MVP' | 'BIDON' | 'REVELACION' | 'PENALES';
+    status: GalaStatus;
+    current_category: GalaCategory;
   } | null;
   participants: Array<{ id: number; display_name: string }>;
   participantCount: number;
   voteCount: number;
-  results: Array<{
-    player_id: number;
-    name: string;
-    nickname: string | null;
-    number: number | null;
-    position: string | null;
-    total_points: number;
-    vote_count: number;
-  }>;
+  results: GalaResultRow[];
+  summary?: Partial<Record<GalaCategory, GalaResultRow[]>>;
 }
 
-const CATEGORY_META: Record<
-  string,
-  { label: string; subtitle: string; color: string; icon: typeof Trophy }
+const CATEGORY_STYLE: Record<
+  GalaCategory,
+  { color: string; border: string; icon: typeof Trophy }
 > = {
-  MVP: {
-    label: 'MVP de la Temporada',
-    subtitle: 'El jugador más valioso del año',
-    color: 'text-amber-400',
-    icon: Trophy,
-  },
-  BIDON: {
-    label: 'Premio Bidón',
-    subtitle: 'El que más se merece el bidón de agua',
-    color: 'text-rose-400',
-    icon: Flame,
-  },
+  BIDON: { color: 'text-rose-400', border: 'border-rose-500/40', icon: Flame },
   REVELACION: {
-    label: 'Jugador Revelación',
-    subtitle: 'La gran sorpresa de la temporada',
     color: 'text-cyan-400',
+    border: 'border-cyan-500/40',
     icon: Sparkles,
   },
+  MVP: { color: 'text-amber-400', border: 'border-amber-400/50', icon: Trophy },
   PENALES: {
-    label: 'Top 5 Pateadores de Penales',
-    subtitle: 'Los 5 elegidos para definir una final (5-4-3-2-1 pts)',
     color: 'text-emerald-400',
+    border: 'border-emerald-500/40',
     icon: Target,
+  },
+  CAPITAN: {
+    color: 'text-violet-400',
+    border: 'border-violet-500/40',
+    icon: Crown,
   },
 };
 
@@ -127,6 +120,14 @@ export default function ProyectarPage() {
     };
   }, [sessionStatus, currentKey, revealedKey]);
 
+  // Confetti final al mostrar el resumen de ganadores
+  useEffect(() => {
+    if (sessionStatus !== 'FINISHED' || !currentKey) return;
+    if (confettiFiredRef.current === currentKey) return;
+    confettiFiredRef.current = currentKey;
+    confetti({ particleCount: 200, spread: 120, origin: { y: 0.5 } });
+  }, [sessionStatus, currentKey]);
+
   if (!state) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#090D16] text-slate-400">
@@ -150,7 +151,10 @@ export default function ProyectarPage() {
   }
 
   const voteUrl = origin ? `${origin}/votar` : '/votar';
-  const catMeta = CATEGORY_META[session.current_category] ?? CATEGORY_META.MVP;
+  const catMeta = {
+    ...(CATEGORY_INFO[session.current_category] ?? CATEGORY_INFO.MVP),
+    ...(CATEGORY_STYLE[session.current_category] ?? CATEGORY_STYLE.MVP),
+  };
   const CatIcon = catMeta.icon;
   const maxPoints =
     state.results.length > 0
@@ -160,21 +164,21 @@ export default function ProyectarPage() {
   return (
     <div className="min-h-screen bg-[#090D16] p-6 sm:p-10 flex flex-col justify-between relative overflow-hidden">
       {/* Header */}
-      <header className="flex items-center justify-between border-b border-slate-800/80 pb-4">
-        <div>
+      <header className="flex items-center justify-between gap-4 border-b border-slate-800/80 pb-4">
+        <div className="min-w-0">
           <span className="text-xs font-bold uppercase tracking-widest text-emerald-400">
             Código: {session.code}
           </span>
-          <h1 className="font-display text-3xl sm:text-4xl font-extrabold uppercase text-white">
+          <h1 className="font-display text-2xl sm:text-4xl font-extrabold uppercase text-white break-words">
             {session.title}
           </h1>
         </div>
-        <div className="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900/80 px-4 py-2">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3 rounded-2xl border border-slate-800 bg-slate-900/80 px-3 sm:px-4 py-2">
           <Users className="h-5 w-5 text-emerald-400" />
           <span className="font-display text-2xl font-bold text-white">
             {state.participantCount}
           </span>
-          <span className="text-xs uppercase tracking-wider text-slate-400">
+          <span className="hidden sm:inline text-xs uppercase tracking-wider text-slate-400">
             conectados
           </span>
         </div>
@@ -193,12 +197,18 @@ export default function ProyectarPage() {
             >
               <div className="flex flex-col items-center justify-center rounded-3xl border border-slate-800 bg-slate-900/70 p-8 text-center">
                 <div className="rounded-2xl bg-white p-4 shadow-2xl">
-                  <QRCodeSVG value={voteUrl} size={240} />
+                  <QRCodeSVG
+                    value={voteUrl}
+                    size={240}
+                    className="h-auto w-[200px] sm:w-[240px] lg:w-[280px]"
+                  />
                 </div>
                 <p className="mt-5 font-display text-2xl font-bold uppercase text-white">
                   Escaneá para unirte
                 </p>
-                <p className="text-sm text-emerald-400 mt-1">{voteUrl}</p>
+                <p className="text-sm text-emerald-400 mt-1 break-all">
+                  {voteUrl}
+                </p>
               </div>
 
               <div className="space-y-4">
@@ -211,7 +221,11 @@ export default function ProyectarPage() {
                       key={p.id}
                       initial={{ opacity: 0, scale: 0.5 }}
                       animate={{ opacity: 1, scale: 1 }}
-                      transition={{ type: 'spring', stiffness: 320, damping: 20 }}
+                      transition={{
+                        type: 'spring',
+                        stiffness: 320,
+                        damping: 20,
+                      }}
                       className="rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-4 py-2 text-base font-semibold text-emerald-200"
                     >
                       {p.display_name}
@@ -242,7 +256,7 @@ export default function ProyectarPage() {
 
               <div className="space-y-2">
                 <CatIcon className={`h-16 w-16 mx-auto ${catMeta.color}`} />
-                <h2 className="font-display text-5xl sm:text-6xl font-extrabold uppercase text-white">
+                <h2 className="font-display text-4xl sm:text-6xl font-extrabold uppercase text-white">
                   {catMeta.label}
                 </h2>
                 <p className="text-lg text-slate-400">{catMeta.subtitle}</p>
@@ -265,7 +279,9 @@ export default function ProyectarPage() {
                     animate={{
                       width: `${Math.min(
                         100,
-                        (state.voteCount / Math.max(state.participantCount, 1)) * 100
+                        (state.voteCount /
+                          Math.max(state.participantCount, 1)) *
+                          100,
                       )}%`,
                     }}
                     transition={{ type: 'spring', stiffness: 120 }}
@@ -275,7 +291,85 @@ export default function ProyectarPage() {
             </motion.div>
           )}
 
-          {(session.status === 'RESULTS' || session.status === 'FINISHED') && (
+          {session.status === 'FINISHED' && (
+            <motion.div
+              key="finished"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              className="mx-auto max-w-6xl space-y-6"
+            >
+              <div className="text-center space-y-1">
+                <div className="text-xs font-bold uppercase tracking-widest text-amber-400">
+                  Gala terminada
+                </div>
+                <h2 className="font-display text-4xl sm:text-5xl lg:text-6xl font-extrabold uppercase text-white">
+                  Los Ganadores
+                </h2>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {GALA_CATEGORIES.map((cat, cIdx) => {
+                  const rows = state.summary?.[cat] ?? [];
+                  const style = CATEGORY_STYLE[cat];
+                  const Icon = style.icon;
+                  const winner = rows[0];
+                  return (
+                    <motion.div
+                      key={cat}
+                      initial={{ opacity: 0, scale: 0.9 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{ delay: cIdx * 0.15 }}
+                      className={`rounded-3xl border ${style.border} bg-slate-900/70 p-5 space-y-3`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <Icon className={`h-6 w-6 shrink-0 ${style.color}`} />
+                        <span
+                          className={`text-xs font-bold uppercase tracking-widest ${style.color}`}
+                        >
+                          {CATEGORY_INFO[cat].label}
+                        </span>
+                      </div>
+                      {!winner ? (
+                        <p className="text-slate-500">Sin votos</p>
+                      ) : cat === 'PENALES' ? (
+                        <ol className="space-y-1">
+                          {rows.map((r, i) => (
+                            <li
+                              key={r.player_id}
+                              className="flex items-baseline justify-between gap-2"
+                            >
+                              <span className="truncate text-lg font-bold text-white">
+                                <span className="font-display text-emerald-400">
+                                  {i + 1}.
+                                </span>{' '}
+                                {r.name}
+                              </span>
+                              <span className="shrink-0 text-sm text-slate-400">
+                                {r.total_points} pts
+                              </span>
+                            </li>
+                          ))}
+                        </ol>
+                      ) : (
+                        <div>
+                          <div className="font-display text-3xl font-extrabold uppercase text-white break-words">
+                            {winner.name}
+                          </div>
+                          <div className="text-sm text-slate-400">
+                            {winner.total_points} votos
+                            {rows[1] &&
+                              ` • 2.º ${rows[1].name} (${rows[1].total_points})`}
+                          </div>
+                        </div>
+                      )}
+                    </motion.div>
+                  );
+                })}
+              </div>
+            </motion.div>
+          )}
+
+          {session.status === 'RESULTS' && (
             <motion.div
               key="results"
               initial={{ opacity: 0 }}
@@ -314,7 +408,9 @@ export default function ProyectarPage() {
                       const isPenalesTop5 =
                         session.current_category === 'PENALES' && idx < 5;
                       const isWinner = idx === 0;
-                      const pct = Math.round((r.total_points / maxPoints) * 100);
+                      const pct = Math.round(
+                        (r.total_points / maxPoints) * 100,
+                      );
 
                       return (
                         <motion.div
@@ -330,10 +426,10 @@ export default function ProyectarPage() {
                                 : 'border-slate-800 bg-slate-900/70'
                           }`}
                         >
-                          <div className="flex items-center justify-between mb-2">
-                            <div className="flex items-center gap-3">
+                          <div className="flex items-center justify-between gap-3 mb-2">
+                            <div className="flex min-w-0 items-center gap-3">
                               <span
-                                className={`font-display text-3xl font-extrabold w-9 ${
+                                className={`font-display text-2xl sm:text-3xl font-extrabold min-w-[2.5rem] shrink-0 ${
                                   isWinner
                                     ? 'text-amber-400'
                                     : isPenalesTop5
@@ -343,8 +439,8 @@ export default function ProyectarPage() {
                               >
                                 {idx + 1}.º
                               </span>
-                              <div>
-                                <span className="text-xl font-bold text-white">
+                              <div className="min-w-0">
+                                <span className="text-lg sm:text-xl font-bold text-white break-words">
                                   {r.name}
                                 </span>
                                 {isPenalesTop5 && (
@@ -354,7 +450,7 @@ export default function ProyectarPage() {
                                 )}
                               </div>
                             </div>
-                            <div className="font-display text-3xl font-extrabold text-white">
+                            <div className="shrink-0 font-display text-2xl sm:text-3xl font-extrabold text-white">
                               {r.total_points}{' '}
                               <span className="text-sm font-normal text-slate-400">
                                 {session.current_category === 'PENALES'

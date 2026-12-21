@@ -14,6 +14,7 @@ import {
   Users,
   RefreshCw,
   Tv,
+  Clock,
 } from 'lucide-react';
 import { GalaControlPanel } from './GalaControlPanel';
 import type { MatchWithStats, PlayerWithStats } from '@/lib/types';
@@ -29,8 +30,16 @@ interface StatDraft {
   red_cards: number;
 }
 
-export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
-  const [authenticated, setAuthenticated] = useState(initialAuth);
+export function AdminDashboard({
+  initialExpiresAt,
+}: {
+  initialExpiresAt: number | null;
+}) {
+  const [expiresAt, setExpiresAt] = useState<number | null>(initialExpiresAt);
+  const authenticated = expiresAt !== null;
+  // Se setea sólo en el navegador (dentro del efecto), nunca durante el prerender
+  const [now, setNow] = useState<number | null>(null);
+  const [sessionNotice, setSessionNotice] = useState('');
   const [pin, setPin] = useState('');
   const [authError, setAuthError] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
@@ -61,6 +70,11 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
   const [pActive, setPActive] = useState(true);
   const [savingPlayer, setSavingPlayer] = useState(false);
 
+  const handleSessionExpired = useCallback(() => {
+    setSessionNotice('Tu sesión de admin venció. Ingresá el PIN de nuevo.');
+    setExpiresAt(null);
+  }, []);
+
   const loadData = useCallback(async () => {
     setLoadingData(true);
     try {
@@ -69,7 +83,7 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
         fetch('/api/admin/matches'),
       ]);
       if (pRes.status === 401 || mRes.status === 401) {
-        setAuthenticated(false);
+        handleSessionExpired();
         return;
       }
       const pData = await pRes.json();
@@ -79,13 +93,35 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
     } finally {
       setLoadingData(false);
     }
-  }, []);
+  }, [handleSessionExpired]);
 
   useEffect(() => {
     if (authenticated) {
       loadData();
     }
   }, [authenticated, loadData]);
+
+  // Cierre automático de la sesión de admin al vencer (1 h desde el login)
+  useEffect(() => {
+    if (expiresAt === null) return;
+    const tick = () => {
+      const current = Date.now();
+      setNow(current);
+      if (current >= expiresAt) {
+        fetch('/api/admin/auth', { method: 'DELETE' }).catch(() => {});
+        setSessionNotice('Tu sesión de admin venció. Ingresá el PIN de nuevo.');
+        setExpiresAt(null);
+      }
+    };
+    tick();
+    const id = setInterval(tick, 15_000);
+    return () => clearInterval(id);
+  }, [expiresAt]);
+
+  const minutesLeft =
+    expiresAt !== null && now !== null
+      ? Math.max(0, Math.ceil((expiresAt - now) / 60_000))
+      : 60;
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -102,7 +138,13 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
         setAuthError(data.error || 'PIN incorrecto');
         return;
       }
-      setAuthenticated(true);
+      const data = await res.json().catch(() => ({}));
+      setSessionNotice('');
+      setExpiresAt(
+        typeof data.expiresAt === 'number'
+          ? data.expiresAt
+          : Date.now() + 60 * 60 * 1000,
+      );
       setPin('');
     } finally {
       setAuthLoading(false);
@@ -111,7 +153,8 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
 
   async function handleLogout() {
     await fetch('/api/admin/auth', { method: 'DELETE' });
-    setAuthenticated(false);
+    setSessionNotice('');
+    setExpiresAt(null);
   }
 
   function openNewMatchForm() {
@@ -134,7 +177,7 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
           assists: 0,
           yellow_cards: 0,
           red_cards: 0,
-        }))
+        })),
     );
     setShowMatchForm(true);
   }
@@ -164,7 +207,7 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
           yellow_cards: existing ? existing.yellow_cards : 0,
           red_cards: existing ? existing.red_cards : 0,
         };
-      })
+      }),
     );
     setShowMatchForm(true);
   }
@@ -172,7 +215,7 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
   function updatePlayerStat(
     playerId: number,
     field: 'played' | 'goals' | 'assists' | 'yellow_cards' | 'red_cards',
-    deltaOrVal: number | boolean
+    deltaOrVal: number | boolean,
   ) {
     setStatsDraft((prev) => {
       const next = prev.map((s) => {
@@ -180,7 +223,10 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
         if (field === 'played') {
           return { ...s, played: Boolean(deltaOrVal) };
         }
-        const newVal = Math.max(0, (s[field] as number) + (deltaOrVal as number));
+        const newVal = Math.max(
+          0,
+          (s[field] as number) + (deltaOrVal as number),
+        );
         return {
           ...s,
           [field]: newVal,
@@ -217,6 +263,10 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
+      if (res.status === 401) {
+        handleSessionExpired();
+        return;
+      }
       if (res.ok) {
         setShowMatchForm(false);
         await loadData();
@@ -231,6 +281,10 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
     const res = await fetch(`/api/admin/matches?id=${id}`, {
       method: 'DELETE',
     });
+    if (res.status === 401) {
+      handleSessionExpired();
+      return;
+    }
     if (res.ok) {
       await loadData();
     }
@@ -272,6 +326,10 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
+      if (res.status === 401) {
+        handleSessionExpired();
+        return;
+      }
       if (res.ok) {
         resetPlayerForm();
         await loadData();
@@ -282,10 +340,15 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
   }
 
   async function handleDeletePlayer(id: number) {
-    if (!confirm('¿Eliminar este jugador? Se borrarán sus estadísticas.')) return;
+    if (!confirm('¿Eliminar este jugador? Se borrarán sus estadísticas.'))
+      return;
     const res = await fetch(`/api/admin/players?id=${id}`, {
       method: 'DELETE',
     });
+    if (res.status === 401) {
+      handleSessionExpired();
+      return;
+    }
     if (res.ok) {
       await loadData();
     }
@@ -317,6 +380,11 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
               className="w-full rounded-xl border border-slate-700 bg-slate-950/80 px-4 py-3 text-center font-display text-2xl tracking-widest text-white focus:border-emerald-500 focus:outline-none"
               autoFocus
             />
+            {sessionNotice && !authError && (
+              <p className="text-xs font-medium text-amber-300">
+                {sessionNotice}
+              </p>
+            )}
             {authError && (
               <p className="text-xs font-medium text-rose-400">{authError}</p>
             )}
@@ -347,6 +415,17 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <span
+            title="La sesión de admin se cierra sola 1 hora después de ingresar"
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold ${
+              minutesLeft <= 5
+                ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                : 'border-slate-800 bg-slate-900/70 text-slate-400'
+            }`}
+          >
+            <Clock className="h-4 w-4" />
+            Sesión: {minutesLeft} min
+          </span>
           <a
             href="/api/admin/export-csv"
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/70 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 transition-colors"
@@ -365,10 +444,10 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-2">
+      <div className="grid grid-cols-3 gap-2 sm:flex">
         <button
           onClick={() => setTab('matches')}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+          className={`inline-flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-xl px-2 sm:px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
             tab === 'matches'
               ? 'bg-emerald-500 text-slate-950'
               : 'bg-slate-900/70 text-slate-300 border border-slate-800 hover:bg-slate-800'
@@ -379,7 +458,7 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
         </button>
         <button
           onClick={() => setTab('players')}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+          className={`inline-flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-xl px-2 sm:px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
             tab === 'players'
               ? 'bg-emerald-500 text-slate-950'
               : 'bg-slate-900/70 text-slate-300 border border-slate-800 hover:bg-slate-800'
@@ -390,14 +469,15 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
         </button>
         <button
           onClick={() => setTab('gala')}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+          className={`inline-flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-xl px-2 sm:px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
             tab === 'gala'
               ? 'bg-amber-400 text-slate-950'
               : 'bg-slate-900/70 text-slate-300 border border-slate-800 hover:bg-slate-800'
           }`}
         >
           <Tv className="h-4 w-4" />
-          Gala en Vivo
+          <span className="sm:hidden">Gala</span>
+          <span className="hidden sm:inline">Gala en Vivo</span>
         </button>
       </div>
 
@@ -434,7 +514,9 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
                         Zócalo FC {m.goals_for} - {m.goals_against} {m.opponent}
                       </div>
                       {m.notes && (
-                        <p className="text-xs text-slate-400 mt-0.5">{m.notes}</p>
+                        <p className="text-xs text-slate-400 mt-0.5">
+                          {m.notes}
+                        </p>
                       )}
                     </div>
                     <div className="flex items-center gap-2">
@@ -462,7 +544,9 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
             >
               <div className="flex items-center justify-between border-b border-slate-800 pb-4">
                 <h2 className="font-display text-2xl font-bold uppercase text-white">
-                  {editingMatchId ? 'Editar Partido' : 'Carga Rápida de Partido'}
+                  {editingMatchId
+                    ? 'Editar Partido'
+                    : 'Carga Rápida de Partido'}
                 </h2>
                 <button
                   type="button"
@@ -605,10 +689,26 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         {(
                           [
-                            { key: 'goals', label: 'Goles', color: 'text-emerald-400' },
-                            { key: 'assists', label: 'Asist', color: 'text-cyan-400' },
-                            { key: 'yellow_cards', label: 'TA', color: 'text-amber-400' },
-                            { key: 'red_cards', label: 'TR', color: 'text-rose-400' },
+                            {
+                              key: 'goals',
+                              label: 'Goles',
+                              color: 'text-emerald-400',
+                            },
+                            {
+                              key: 'assists',
+                              label: 'Asist',
+                              color: 'text-cyan-400',
+                            },
+                            {
+                              key: 'yellow_cards',
+                              label: 'TA',
+                              color: 'text-amber-400',
+                            },
+                            {
+                              key: 'red_cards',
+                              label: 'TR',
+                              color: 'text-rose-400',
+                            },
                           ] as const
                         ).map(({ key, label, color }) => (
                           <div
@@ -681,7 +781,9 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
               {editingPlayerId ? 'Editar Jugador' : 'Nuevo Jugador'}
             </h2>
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Nombre *</label>
+              <label className="block text-xs text-slate-400 mb-1">
+                Nombre *
+              </label>
               <input
                 type="text"
                 value={pName}
@@ -692,7 +794,9 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Apodo</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  Apodo
+                </label>
                 <input
                   type="text"
                   value={pNickname}
@@ -701,7 +805,9 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Dorsal</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  Dorsal
+                </label>
                 <input
                   type="number"
                   value={pNumber}
@@ -711,7 +817,9 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
               </div>
             </div>
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Posición</label>
+              <label className="block text-xs text-slate-400 mb-1">
+                Posición
+              </label>
               <select
                 value={pPosition}
                 onChange={(e) => setPPosition(e.target.value)}
@@ -802,7 +910,9 @@ export function AdminDashboard({ initialAuth }: { initialAuth: boolean }) {
       )}
 
       {/* TAB GALA */}
-      {tab === 'gala' && <GalaControlPanel />}
+      {tab === 'gala' && (
+        <GalaControlPanel onUnauthorized={handleSessionExpired} />
+      )}
     </div>
   );
 }

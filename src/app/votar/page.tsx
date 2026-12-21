@@ -2,7 +2,15 @@
 
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, Trophy, Sparkles, ArrowUp, ArrowDown } from 'lucide-react';
+import {
+  Check,
+  Trophy,
+  Sparkles,
+  ArrowUp,
+  ArrowDown,
+  UserX,
+} from 'lucide-react';
+import { CATEGORY_INFO, type GalaCategory, type GalaStatus } from '@/lib/gala';
 
 interface PlayerOption {
   id: number;
@@ -17,20 +25,19 @@ interface VoterState {
     id: number;
     code: string;
     title: string;
-    status: 'LOBBY' | 'VOTING' | 'RESULTS' | 'FINISHED';
-    current_category: 'MVP' | 'BIDON' | 'REVELACION' | 'PENALES';
+    status: GalaStatus;
+    current_category: GalaCategory;
   } | null;
   players: PlayerOption[];
   hasJoined: boolean;
   hasVoted: boolean;
+  isKicked?: boolean;
 }
 
-const CATEGORY_TITLES: Record<string, string> = {
-  MVP: 'MVP de la Temporada',
-  BIDON: 'Premio Bidón',
-  REVELACION: 'Jugador Revelación',
-  PENALES: 'Top 5 Penales (5-4-3-2-1)',
-};
+function categoryTitle(cat: GalaCategory): string {
+  if (cat === 'PENALES') return 'Top 5 Penales (5-4-3-2-1)';
+  return CATEGORY_INFO[cat]?.label ?? cat;
+}
 
 export default function VotarPage() {
   const [voterToken, setVoterToken] = useState<string>('');
@@ -59,7 +66,7 @@ export default function VotarPage() {
       try {
         const res = await fetch(
           `/api/gala/state?voter_token=${encodeURIComponent(voterToken)}`,
-          { cache: 'no-store' }
+          { cache: 'no-store' },
         );
         if (!res.ok) return;
         const data = await res.json();
@@ -101,7 +108,12 @@ export default function VotarPage() {
       });
       if (res.ok) {
         setState((prev) => (prev ? { ...prev, hasJoined: true } : prev));
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setErrorMsg(data.error || 'No se pudo entrar a la sala');
       }
+    } catch {
+      setErrorMsg('Error de conexión');
     } finally {
       setJoining(false);
     }
@@ -161,6 +173,8 @@ export default function VotarPage() {
         return;
       }
       setState((prev) => (prev ? { ...prev, hasVoted: true } : prev));
+    } catch {
+      setErrorMsg('Error de conexión, probá de nuevo');
     } finally {
       setSubmitting(false);
     }
@@ -188,19 +202,35 @@ export default function VotarPage() {
     );
   }
 
-  const { session, players, hasJoined, hasVoted } = state;
+  const { session, players, hasJoined, hasVoted, isKicked } = state;
 
   return (
-    <div className="mx-auto max-w-md px-4 py-6 pb-20">
+    <div className="mx-auto w-full max-w-md sm:max-w-2xl px-4 py-6 pb-24">
       <AnimatePresence mode="wait">
-        {!hasJoined ? (
+        {isKicked ? (
+          <motion.div
+            key="kicked"
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.95 }}
+            className="mx-auto max-w-md rounded-3xl border border-rose-500/30 bg-rose-500/10 p-8 text-center space-y-3 mt-8"
+          >
+            <UserX className="h-12 w-12 text-rose-400 mx-auto" />
+            <h2 className="font-display text-3xl font-extrabold uppercase text-white">
+              Fuera de la sala
+            </h2>
+            <p className="text-sm text-rose-200/80">
+              El admin te sacó de esta votación. Si fue un error, hablá con él.
+            </p>
+          </motion.div>
+        ) : !hasJoined ? (
           <motion.form
             key="join"
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -16 }}
             onSubmit={handleJoin}
-            className="rounded-3xl border border-slate-800 bg-slate-900/70 p-6 space-y-5 text-center mt-8"
+            className="mx-auto max-w-md rounded-3xl border border-slate-800 bg-slate-900/70 p-6 space-y-5 text-center mt-8"
           >
             <Trophy className="h-12 w-12 text-amber-400 mx-auto" />
             <div>
@@ -208,7 +238,8 @@ export default function VotarPage() {
                 {session.title}
               </h1>
               <p className="text-sm text-slate-400 mt-1">
-                Ingresá tu nombre o apodo para entrar a la sala. Tu voto será 100% anónimo.
+                Ingresá tu nombre o apodo para entrar a la sala. Tu voto será
+                100% anónimo.
               </p>
             </div>
             <input
@@ -220,6 +251,7 @@ export default function VotarPage() {
               maxLength={60}
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-center text-lg font-semibold text-white focus:border-emerald-500 focus:outline-none"
             />
+            {errorMsg && <p className="text-xs text-rose-400">{errorMsg}</p>}
             <button
               type="submit"
               disabled={joining || !displayName.trim()}
@@ -234,7 +266,7 @@ export default function VotarPage() {
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            className="rounded-3xl border border-slate-800 bg-slate-900/70 p-8 text-center space-y-3 mt-8"
+            className="mx-auto max-w-md rounded-3xl border border-slate-800 bg-slate-900/70 p-8 text-center space-y-3 mt-8"
           >
             <Sparkles className="h-10 w-10 text-emerald-400 mx-auto animate-pulse" />
             <h2 className="font-display text-2xl font-bold uppercase text-white">
@@ -244,13 +276,29 @@ export default function VotarPage() {
               Mirá la pantalla principal. La votación arrancará en instantes.
             </p>
           </motion.div>
-        ) : session.status === 'RESULTS' || session.status === 'FINISHED' ? (
+        ) : session.status === 'FINISHED' ? (
+          <motion.div
+            key="finished"
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.95 }}
+            className="mx-auto max-w-md rounded-3xl border border-amber-500/30 bg-amber-500/10 p-8 text-center space-y-3 mt-8"
+          >
+            <Trophy className="h-12 w-12 text-amber-400 mx-auto" />
+            <h2 className="font-display text-3xl font-extrabold uppercase text-white">
+              ¡Gracias por votar!
+            </h2>
+            <p className="text-sm text-amber-200/80">
+              La gala terminó. Mirá la pantalla con todos los ganadores.
+            </p>
+          </motion.div>
+        ) : session.status === 'RESULTS' ? (
           <motion.div
             key="results-wait"
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            className="rounded-3xl border border-amber-500/30 bg-amber-500/10 p-8 text-center space-y-3 mt-8"
+            className="mx-auto max-w-md rounded-3xl border border-amber-500/30 bg-amber-500/10 p-8 text-center space-y-3 mt-8"
           >
             <Trophy className="h-12 w-12 text-amber-400 mx-auto" />
             <h2 className="font-display text-3xl font-extrabold uppercase text-white">
@@ -258,7 +306,7 @@ export default function VotarPage() {
             </h2>
             <p className="text-sm text-amber-200/80">
               Se están revelando los resultados de{' '}
-              {CATEGORY_TITLES[session.current_category]}.
+              {categoryTitle(session.current_category)}.
             </p>
           </motion.div>
         ) : hasVoted ? (
@@ -267,7 +315,7 @@ export default function VotarPage() {
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            className="rounded-3xl border border-emerald-500/30 bg-emerald-500/10 p-8 text-center space-y-3 mt-8"
+            className="mx-auto max-w-md rounded-3xl border border-emerald-500/30 bg-emerald-500/10 p-8 text-center space-y-3 mt-8"
           >
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-slate-950">
               <Check className="h-8 w-8" />
@@ -291,9 +339,12 @@ export default function VotarPage() {
               <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-400">
                 Votación en Curso
               </span>
-              <h1 className="font-display text-3xl font-extrabold uppercase text-white">
-                {CATEGORY_TITLES[session.current_category]}
+              <h1 className="font-display text-3xl sm:text-4xl font-extrabold uppercase text-white">
+                {categoryTitle(session.current_category)}
               </h1>
+              <p className="text-xs text-slate-400">
+                {CATEGORY_INFO[session.current_category]?.subtitle}
+              </p>
             </div>
 
             {session.current_category === 'PENALES' ? (
@@ -350,7 +401,7 @@ export default function VotarPage() {
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {players.map((p) => {
                     const rankIdx = penalesOrder.indexOf(p.id);
                     const isSelected = rankIdx !== -1;
@@ -384,23 +435,27 @@ export default function VotarPage() {
                 </div>
 
                 {errorMsg && (
-                  <p className="text-xs text-rose-400 text-center">{errorMsg}</p>
+                  <p className="text-xs text-rose-400 text-center">
+                    {errorMsg}
+                  </p>
                 )}
 
-                <button
-                  type="button"
-                  disabled={submitting || penalesOrder.length !== 5}
-                  onClick={handleSubmitVote}
-                  className="w-full rounded-xl bg-emerald-500 py-3.5 text-sm font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
-                >
-                  {submitting
-                    ? 'Enviando...'
-                    : `Confirmar Top 5 (${penalesOrder.length}/5)`}
-                </button>
+                <div className="sticky bottom-0 -mx-4 bg-gradient-to-t from-[#070b12] via-[#070b12]/95 to-transparent px-4 pb-4 pt-6">
+                  <button
+                    type="button"
+                    disabled={submitting || penalesOrder.length !== 5}
+                    onClick={handleSubmitVote}
+                    className="w-full rounded-xl bg-emerald-500 py-3.5 text-sm font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                  >
+                    {submitting
+                      ? 'Enviando...'
+                      : `Confirmar Top 5 (${penalesOrder.length}/5)`}
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   {players.map((p) => {
                     const selected = selectedPlayerId === p.id;
                     return (
@@ -431,17 +486,21 @@ export default function VotarPage() {
                 </div>
 
                 {errorMsg && (
-                  <p className="text-xs text-rose-400 text-center">{errorMsg}</p>
+                  <p className="text-xs text-rose-400 text-center">
+                    {errorMsg}
+                  </p>
                 )}
 
-                <button
-                  type="button"
-                  disabled={submitting || !selectedPlayerId}
-                  onClick={handleSubmitVote}
-                  className="w-full rounded-xl bg-emerald-500 py-3.5 text-sm font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
-                >
-                  {submitting ? 'Enviando...' : 'Confirmar Voto'}
-                </button>
+                <div className="sticky bottom-0 -mx-4 bg-gradient-to-t from-[#070b12] via-[#070b12]/95 to-transparent px-4 pb-4 pt-6">
+                  <button
+                    type="button"
+                    disabled={submitting || !selectedPlayerId}
+                    onClick={handleSubmitVote}
+                    className="w-full rounded-xl bg-emerald-500 py-3.5 text-sm font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                  >
+                    {submitting ? 'Enviando...' : 'Confirmar Voto'}
+                  </button>
+                </div>
               </div>
             )}
           </motion.div>
