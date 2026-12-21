@@ -7,12 +7,13 @@ const COOKIE_NAME = 'zocalo_admin_session';
 export const ADMIN_SESSION_SECONDS = 60 * 60;
 
 function sign(issuedAt: number): string {
-  const pin = process.env.ADMIN_PIN;
-  if (!pin) {
+  // ADMIN_SESSION_SECRET (larga y aleatoria) es lo recomendado; si falta se usa el PIN.
+  const secret = process.env.ADMIN_SESSION_SECRET || process.env.ADMIN_PIN;
+  if (!secret) {
     throw new Error('ADMIN_PIN environment variable is not set');
   }
   return crypto
-    .createHmac('sha256', pin)
+    .createHmac('sha256', secret)
     .update(`zocalo-admin-session-v2:${issuedAt}`)
     .digest('hex');
 }
@@ -25,8 +26,11 @@ function safeEqual(a: string, b: string): boolean {
 
 export function verifyAdminPin(pin: string): boolean {
   const expected = process.env.ADMIN_PIN;
-  if (!expected) return false;
-  return safeEqual(pin, expected);
+  if (!expected || !pin) return false;
+  // Se comparan hashes de igual largo para no filtrar información por tiempos
+  const hash = (v: string) =>
+    crypto.createHash('sha256').update(v).digest('hex');
+  return safeEqual(hash(pin), hash(expected));
 }
 
 /** Crea la cookie de sesión y devuelve el instante (ms) en que expira. */
@@ -36,7 +40,8 @@ export async function setAdminSessionCookie(): Promise<number> {
   const cookieStore = await cookies();
   cookieStore.set(COOKIE_NAME, token, {
     httpOnly: true,
-    sameSite: 'lax',
+    sameSite: 'strict',
+    priority: 'high',
     secure: process.env.NODE_ENV === 'production',
     path: '/',
     maxAge: ADMIN_SESSION_SECONDS,

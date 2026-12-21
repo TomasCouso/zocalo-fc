@@ -1,11 +1,12 @@
 import { NextResponse, connection } from 'next/server';
 import { ensureGalaSchema, getSql } from '@/lib/db';
-import { GALA_CATEGORIES, type GalaResultRow } from '@/lib/gala';
+import { GALA_CATEGORIES, isVoterToken, type GalaResultRow } from '@/lib/gala';
 
 export async function GET(req: Request) {
   await connection();
   const { searchParams } = new URL(req.url);
-  const voterToken = searchParams.get('voter_token')?.trim() || null;
+  const rawToken = searchParams.get('voter_token')?.trim();
+  const voterToken = isVoterToken(rawToken) ? rawToken : null;
 
   try {
     const sql = getSql();

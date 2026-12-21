@@ -10,7 +10,12 @@ import {
   ArrowDown,
   UserX,
 } from 'lucide-react';
-import { CATEGORY_INFO, type GalaCategory, type GalaStatus } from '@/lib/gala';
+import {
+  CATEGORY_INFO,
+  isVoterToken,
+  type GalaCategory,
+  type GalaStatus,
+} from '@/lib/gala';
 
 interface PlayerOption {
   id: number;
@@ -52,7 +57,7 @@ export default function VotarPage() {
 
   useEffect(() => {
     let token = localStorage.getItem('zocalo_voter_token');
-    if (!token) {
+    if (!isVoterToken(token)) {
       token = crypto.randomUUID();
       localStorage.setItem('zocalo_voter_token', token);
     }
@@ -248,7 +253,7 @@ export default function VotarPage() {
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="Ej: Santi"
               required
-              maxLength={60}
+              maxLength={30}
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-center text-lg font-semibold text-white focus:border-emerald-500 focus:outline-none"
             />
             {errorMsg && <p className="text-xs text-rose-400">{errorMsg}</p>}

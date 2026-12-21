@@ -80,3 +80,13 @@ export interface GalaResultRow {
   total_points: number;
   vote_count: number;
 }
+
+/** Token anónimo del votante: un UUID generado en el celular. */
+export function isVoterToken(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      value,
+    )
+  );
+}

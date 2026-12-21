@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { isAdminAuthenticated } from '@/lib/auth';
 import { ensureGalaSchema, getSql } from '@/lib/db';
 import { FIRST_CATEGORY, isGalaCategory, isGalaStatus } from '@/lib/gala';
+import { BadRequestError, cleanText, readJson } from '@/lib/security';
 
 function parseSessionId(value: unknown): number | null {
   const id = Number(value);
@@ -14,20 +15,19 @@ export async function POST(req: Request) {
   }
 
   try {
-    const body = await req.json();
+    const body = await readJson(req);
     const action = body?.action;
     const sql = getSql();
     await ensureGalaSchema();
 
     if (action === 'create') {
-      const title =
-        typeof body?.title === 'string' && body.title.trim()
-          ? body.title.trim().slice(0, 100)
-          : 'Gala de Premios Zócalo FC';
+      const title = cleanText(body.title, 100) || 'Gala de Premios Zócalo FC';
+      const customCode = cleanText(body.code, 20)
+        .toUpperCase()
+        .replace(/[^A-Z0-9-]/g, '');
       const code =
-        typeof body?.code === 'string' && body.code.trim()
-          ? body.code.trim().toUpperCase().slice(0, 20)
-          : `GALA-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+        customCode ||
+        `GALA-${crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase()}`;
 
       const [session] = await sql`
         INSERT INTO voting_sessions (code, title, status, current_category)
@@ -132,6 +132,18 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ error: 'Acción inválida' }, { status: 400 });
   } catch (err) {
+    if (err instanceof BadRequestError) {
+      return NextResponse.json(
+        { error: 'Solicitud inválida' },
+        { status: 400 },
+      );
+    }
+    if ((err as { code?: string })?.code === '23505') {
+      return NextResponse.json(
+        { error: 'Ya existe una gala con ese código' },
+        { status: 409 },
+      );
+    }
     console.error(err);
     return NextResponse.json(
       { error: 'Error gestionando la gala' },

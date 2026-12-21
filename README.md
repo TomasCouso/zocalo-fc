@@ -34,3 +34,22 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Variables de entorno y seguridad
+
+| Variable | Obligatoria | Para qué |
+| --- | --- | --- |
+| `DATABASE_URL` | Sí | Conexión a Postgres en Neon. |
+| `ADMIN_PIN` | Sí | PIN del panel admin. Usá uno largo (8+ caracteres), no 4 dígitos. |
+| `ADMIN_SESSION_SECRET` | Recomendada | Clave larga y aleatoria para firmar la sesión del admin (por ej. `openssl rand -hex 32`). Si falta, se usa el PIN. |
+
+Protecciones incluidas:
+
+- Sesión de admin firmada (HMAC), `HttpOnly`, `SameSite=Strict`, que vence a la hora.
+- Límite de intentos de PIN: 5 errores por IP y 30 en total cada 15 minutos.
+- CSRF: la API sólo acepta escrituras en JSON enviadas desde el mismo sitio (`src/proxy.ts`).
+- Validación de todos los datos de entrada y consultas SQL siempre parametrizadas.
+- Gala: tokens anónimos, sólo votan los que están en la sala, un voto por categoría,
+  sólo jugadores activos, límite de ingresos por IP y de personas por sala.
+- Cabeceras de seguridad (CSP, anti-clickjacking, HSTS, nosniff) en `next.config.ts`.
+- El CSV exportado neutraliza fórmulas para que no se ejecuten en Excel.
